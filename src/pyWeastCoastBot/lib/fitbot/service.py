@@ -2,6 +2,7 @@ import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
+from zoneinfo import ZoneInfo
 
 import attr
 import google.auth.transport.requests
@@ -188,7 +189,7 @@ class FitbotService:
         )
 
     @classmethod
-    async def get_guild_weekly_stats(cls, guild_id):
+    async def get_guild_weekly_stats(cls, guild_id, include_today=False):
         user_auths = []
         async for session in get_session():
             stmt = select(ThirdPartyAuth).where(
@@ -201,7 +202,7 @@ class FitbotService:
         user_stats = []
         for auth in user_auths:
             try:
-                stats = await cls.get_user_weekly_stats(auth)
+                stats = await cls.get_user_weekly_stats(auth, include_today=include_today)
                 user_stats.append(stats)
             except Exception:
                 logger.exception("Error fetching stats for user %s", auth.user_id)
@@ -209,9 +210,10 @@ class FitbotService:
         return GuildWeeklyStats(user_stats)
 
     @classmethod
-    async def get_user_weekly_stats(cls, auth):
+    async def get_user_weekly_stats(cls, auth, include_today=False):
         service = await cls._build_health_service(auth)
-        end_date = date.today() + timedelta(days=1)
+        today = datetime.now(ZoneInfo("America/New_York")).date()
+        end_date = today + timedelta(days=int(include_today))
         start_date = end_date - timedelta(days=7)
         days = [(start_date + timedelta(days=offset)).isoformat() for offset in range(7)]
 
@@ -223,6 +225,7 @@ class FitbotService:
 
         return UserWeeklyStats(
             user_id=auth.user_id,
+            include_today=include_today,
             fairly_active=[{"dateTime": day, "value": active_by_day.get(day, {}).get("MODERATE", 0)} for day in days],
             very_active=[{"dateTime": day, "value": active_by_day.get(day, {}).get("VIGOROUS", 0)} for day in days],
             steps=[{"dateTime": day, "value": steps_by_day.get(day, 0)} for day in days],
@@ -345,8 +348,10 @@ class UserWeeklyStats:
         very_active,
         steps,
         distance,
+        include_today=False,
     ):
         self.user_id = user_id
+        self.include_today = include_today
         self._fairly_active_min_data = fairly_active
         self._very_active_min_data = very_active
         self._steps_data = steps
@@ -378,7 +383,7 @@ class UserWeeklyStats:
 
     @property
     def last_day_steps(self):
-        return self.steps[-2]
+        return self.steps[-2] if self.include_today else self.steps[-1]
 
     @property
     def total_steps(self):

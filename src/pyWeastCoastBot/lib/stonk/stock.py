@@ -33,8 +33,8 @@ class StockInfo:
             market_change_percentage = get_percent_change(current=price_current, previous=price_open)
             name = ticker_info.get("shortName") or ticker_info.get("longName")
             industry = ticker_info.get("industry", "")
-            price_last_low = ticker_info.get("dayLow") or ticker_info("regularMarketDayLow")
-            price_last_high = ticker_info.get("dayHigh") or ticker_info("regularMarketDayHigh")
+            price_last_low = ticker_info.get("dayLow") or ticker_info.get("regularMarketDayLow")
+            price_last_high = ticker_info.get("dayHigh") or ticker_info.get("regularMarketDayHigh")
         except Exception as e:
             raise ValueError(f"Invalid Stock: {symbol}") from e
 
@@ -66,9 +66,17 @@ class StockHistory:
     @cached_property
     def price_graph_image(self):
         history = self._data
-        price = (history["High"] + history["Low"]) / 2
+        price = history["Close"]
         df = pd.DataFrame(dict(price=price, time=history.index))
-        return generate_line_plot_image(df, x="time", y="price", labels=dict(time="Time", price="Price (USD)"))
+        return generate_line_plot_image(
+            df,
+            x="time",
+            y="price",
+            labels=dict(time="Time (ET)", price="Price (USD)"),
+            observed_time=True,
+            show_y_grid=True,
+            extended_hours=history.attrs.get("extended_hours"),
+        )
 
     @staticmethod
     def from_yf_ticker_history(history):

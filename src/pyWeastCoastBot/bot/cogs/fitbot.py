@@ -53,20 +53,20 @@ class Fitbot(commands.Cog):
 
         await ctx.respond("You've been disconnected from Fitbot", ephemeral=True)
 
-    async def _get_weekly_leaderboard_response(self, guild_id):
-        stats = await self.fitbot.get_guild_weekly_stats(guild_id)
+    async def _get_weekly_leaderboard_response(self, guild_id, include_today=False):
+        stats = await self.fitbot.get_guild_weekly_stats(guild_id, include_today=include_today)
         user_id_to_username = {}
         for user_id in stats.user_ids:
             user = await self.bot.fetch_user(int(user_id))
             if user and user.name:
                 user_id_to_username[user_id] = user.display_name
-        return WeeklyLeaderboardResponse(stats, user_id_to_username)
+        return WeeklyLeaderboardResponse(stats, user_id_to_username, include_today=include_today)
 
     @fitbot.command(name="leaderboard", description="Weekly Google Health activity stats")
-    async def fitbot_leaderboard(self, ctx):
+    async def fitbot_leaderboard(self, ctx, include_today: bool = False):
         guild_id = ctx.guild_id
         await ctx.defer()
-        response = await self._get_weekly_leaderboard_response(guild_id)
+        response = await self._get_weekly_leaderboard_response(guild_id, include_today=include_today)
         await ctx.followup.send(embed=response.to_embed(), file=response.image_file)
 
     @tasks.loop(time=datetime.time(19))
@@ -134,9 +134,10 @@ class SubmitCodeModal(Modal):
 
 
 class WeeklyLeaderboardResponse:
-    def __init__(self, guild_stats: GuildWeeklyStats, user_id_map):
+    def __init__(self, guild_stats: GuildWeeklyStats, user_id_map, include_today=False):
         self.guild_stats = guild_stats
         self.user_id_map = user_id_map
+        self.include_today = include_today
 
     @property
     def color(self):
@@ -147,18 +148,10 @@ class WeeklyLeaderboardResponse:
         if not self.guild_stats.user_ids:
             return "This server has no registered Google Health accounts"
 
-        description = "**Weekly Active Minutes**"
-        for index, entry in enumerate(self.guild_stats.weekly_active_minutes_leaderboard, start=1):
-            description += f"\n{index}. <@!{entry.user_id}>: {entry.score}"
-
-        description += "\n\n**Weekly Steps**"
-        for index, entry in enumerate(self.guild_stats.weekly_steps_leaderboard, start=1):
-            description += f"\n{index}. <@!{entry.user_id}>: {entry.score}"
-
-        description += "\n\n**Last Day Steps**"
-        for index, entry in enumerate(self.guild_stats.last_day_steps_leaderboard, start=1):
-            description += f"\n{index}. <@!{entry.user_id}>: {entry.score}"
-        return description
+        days = self.guild_stats.steps_df.index
+        start = days.min().strftime("%b %d, %Y")
+        end = days.max().strftime("%b %d, %Y")
+        return f"*{start} - {end}*"
 
     @property
     def thumbnail_image_url(self):
@@ -186,6 +179,16 @@ class WeeklyLeaderboardResponse:
 
     def to_embed(self):
         embed = Embed(title="FitBot Leaderboard", description=self.description, color=self.color)
+        if self.guild_stats.user_ids:
+            for name, entries in (
+                ("Weekly Active Minutes", self.guild_stats.weekly_active_minutes_leaderboard),
+                ("Weekly Steps", self.guild_stats.weekly_steps_leaderboard),
+                ("Last Day Steps", self.guild_stats.last_day_steps_leaderboard),
+            ):
+                value = "\n".join(
+                    f"{index}. <@!{entry.user_id}>: {entry.score}" for index, entry in enumerate(entries, start=1)
+                )
+                embed.add_field(name=name, value=value or "No data", inline=False)
         embed.set_thumbnail(url=self.thumbnail_image_url)
         embed.set_image(url="attachment://image.png")
         return embed

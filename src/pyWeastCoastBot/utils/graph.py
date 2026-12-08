@@ -22,6 +22,8 @@ def generate_line_plot(
     show_y_grid=False,
     date_format=None,
     convert_timezone=True,
+    observed_time=False,
+    extended_hours=None,
 ):
     """
     Generates a matplotlib figure for a line plot.
@@ -38,6 +40,8 @@ def generate_line_plot(
         show_y_grid: Whether to show subtle horizontal gridlines.
         date_format: Optional explicit date tick format.
         convert_timezone: Whether to convert datetime data to US Eastern time.
+        observed_time: Whether to space datetime observations evenly, omitting time gaps.
+        extended_hours: Optional boolean mask of observations outside regular stock sessions.
     """
     if labels is None:
         labels = {}
@@ -87,6 +91,22 @@ def generate_line_plot(
             # If timezone conversion fails, keep original data
             pass
 
+    observed_dates = None
+    if observed_time and hasattr(x_data, "dtype") and pd.api.types.is_datetime64_any_dtype(x_data):
+        observed_dates = pd.DatetimeIndex(x_data)
+        x_data = range(len(observed_dates))
+
+    if observed_dates is not None and extended_hours is not None:
+        shade_start = None
+        for index, is_extended in enumerate([*extended_hours, False]):
+            if is_extended and shade_start is None:
+                shade_start = index
+            elif not is_extended and shade_start is not None:
+                ax.axvspan(shade_start - 0.5, index - 0.5, color=text_color, alpha=0.09, linewidth=0)
+                shade_start = None
+        if any(extended_hours):
+            xlabel = f"{xlabel or 'Time'}"
+
     plot_options = {"linewidth": 2.5}
     if show_markers:
         plot_options.update(marker="o", markersize=4.5, markeredgewidth=0)
@@ -130,7 +150,42 @@ def generate_line_plot(
     # fig.autofmt_xdate()
 
     # Use ConciseDateFormatter for better date/time labels
-    if hasattr(x_data, "dtype") and pd.api.types.is_datetime64_any_dtype(x_data):
+    if observed_dates is not None and len(observed_dates):
+        day_starts = [
+            index
+            for index in range(1, len(observed_dates))
+            if observed_dates[index].date() != observed_dates[index - 1].date()
+        ]
+        intraday = len(day_starts) < len(observed_dates) - 1
+        if intraday:
+            for index in day_starts:
+                ax.axvline(index - 0.5, color=text_color, alpha=0.12, linewidth=0.8)
+        tick_count = min(6, len(observed_dates))
+        tick_positions = sorted(
+            {round(index * (len(observed_dates) - 1) / max(tick_count - 1, 1)) for index in range(tick_count)}
+        )
+        if intraday and not day_starts:
+            span_hours = (observed_dates[-1] - observed_dates[0]).total_seconds() / 3600
+            hour_step = next(step for step in (1, 2, 3, 4, 6) if span_hours / step <= 8)
+            whole_hours = [
+                index
+                for index, stamp in enumerate(observed_dates)
+                if stamp.minute == 0 and stamp.second == 0 and stamp.hour % hour_step == 0
+            ]
+            if whole_hours:
+                tick_positions = whole_hours
+        tick_labels = []
+        for index in tick_positions:
+            stamp = observed_dates[index]
+            time_label = stamp.strftime("%I:%M %p").lstrip("0")
+            if not day_starts:
+                tick_labels.append(time_label)
+            elif intraday:
+                tick_labels.append(f"{stamp:%b %d}\n{time_label}")
+            else:
+                tick_labels.append(stamp.strftime("%b %d\n%Y"))
+        ax.set_xticks(tick_positions, tick_labels)
+    elif hasattr(x_data, "dtype") and pd.api.types.is_datetime64_any_dtype(x_data):
         # Extract timezone from data if available
         tz = None
         if hasattr(x_data, "dtype") and hasattr(x_data.dtype, "tz"):

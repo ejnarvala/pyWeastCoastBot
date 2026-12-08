@@ -1,4 +1,5 @@
 import logging
+from zoneinfo import ZoneInfo
 
 import attr
 from discord import Colour, Embed, File, Option, slash_command
@@ -10,7 +11,6 @@ from pyWeastCoastBot.lib.stonk.stonk_service import StonkService
 from pyWeastCoastBot.utils.consts import STONKMAN_DOWN_URL, STONKMAN_UP_URL
 from pyWeastCoastBot.utils.errors import NotFound
 from pyWeastCoastBot.utils.string import format_money, format_percent
-from pyWeastCoastBot.utils.time import is_same_day
 
 service = StonkService()
 
@@ -24,15 +24,32 @@ class Stonk(commands.Cog):
         self,
         ctx,
         ticker: Option(str, "Ticker to look up"),
-        period: Option(StonkPeriods, "Period", choices=[p for p in StonkPeriods], default=StonkPeriods.one_day),
+        period: Option(
+            str,
+            "Period",
+            choices=[
+                "1d",
+                "5d",
+                "1mo",
+                "3mo",
+                "6mo",
+                "ytd",
+                "1y",
+                "5y",
+                "max",
+            ],
+            default="1d",
+        ),
         interval: Option(
-            StonkIntervals,
-            "Interval",
-            choices=[i for i in StonkIntervals],
-            default=StonkIntervals.fifteen_minute,
+            str,
+            "Optional interval override; automatically selected when omitted",
+            choices=["5m", "30m", "1h", "1d", "1wk", "1mo"],
+            default=None,
         ),
     ):
         await ctx.defer()
+        period = StonkPeriods(period)
+        interval = service.resolve_interval(period, StonkIntervals(interval) if interval else None)
         logging.info(f"Fetching stonk data for {ticker}")
         stock_info = service.get_stock_info(ticker)
         stock_history = service.get_stock_history(ticker, period, interval)
@@ -61,9 +78,16 @@ class StonkResponse:
     def _dates(self):
         start = self.stock_history.start_date
         end = self.stock_history.end_date
-        if is_same_day(start, end):
-            return f"{start:%m/%d/%Y, %I:%M %p} - {end:%I:%M %p}"
-        return f"{start:%m/%d/%Y, %H:%M} - {end:%m/%d/%Y, %H:%M}"
+        if start.tzinfo is not None:
+            start = start.astimezone(ZoneInfo("America/New_York"))
+        if end.tzinfo is not None:
+            end = end.astimezone(ZoneInfo("America/New_York"))
+        start_time = start.strftime("%I:%M%p").lstrip("0").lower()
+        end_time = end.strftime("%I:%M%p").lstrip("0").lower()
+        start_label = f"{start:%b} {start.day}, {start.year} {start_time}"
+        if start.date() == end.date():
+            return f"{start_label} - {end_time}"
+        return f"{start_label} - {end:%b} {end.day}, {end.year} {end_time}"
 
     @property
     def _market_price(self):
