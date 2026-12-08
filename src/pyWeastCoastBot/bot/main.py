@@ -5,7 +5,8 @@ import discord
 
 import pyWeastCoastBot.config as config
 
-bot = discord.Bot()
+dev_guild_id = config.get("DEV_GUILD_ID")
+bot = discord.Bot(debug_guilds=[int(dev_guild_id)] if dev_guild_id else None)
 
 
 def run():
