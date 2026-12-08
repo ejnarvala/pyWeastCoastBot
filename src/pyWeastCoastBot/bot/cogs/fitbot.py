@@ -173,6 +173,7 @@ class WeeklyLeaderboardResponse:
                 show_y_grid=True,
                 date_format="%b %d",
                 convert_timezone=False,
+                y_start_at_zero=True,
             ),
             filename="image.png",
         )

@@ -24,6 +24,7 @@ def generate_line_plot(
     convert_timezone=True,
     observed_time=False,
     extended_hours=None,
+    y_start_at_zero=False,
 ):
     """
     Generates a matplotlib figure for a line plot.
@@ -120,6 +121,9 @@ def generate_line_plot(
     else:
         label = labels.get(y, y)
         ax.plot(x_data, df[y], label=label, **plot_options)
+
+    if y_start_at_zero:
+        ax.set_ylim(bottom=0)
 
     # Styling
     for spine in ax.spines.values():
