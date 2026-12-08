@@ -116,17 +116,21 @@ class SubmitCodeModal(Modal):
         self.add_item(InputText(label="code"))
 
     async def callback(self, interaction):
+        await interaction.response.defer(ephemeral=True)
         code = self.children[0].value
         user_id = interaction.user.id
         guild_id = interaction.guild_id
 
         await self.fitbot.store_auth_token(user_id, guild_id, code)
 
-        await interaction.response.send_message("You've been successfully registered", ephemeral=True)
+        await interaction.followup.send("You've been successfully registered", ephemeral=True)
 
     async def on_error(self, error, interaction):
         logging.error(f"Fitbot Registration Error: {error}")
-        await interaction.response.send_message(f"Fitbot Registration Error: {error}", ephemeral=True)
+        if interaction.response.is_done():
+            await interaction.followup.send(f"Fitbot Registration Error: {error}", ephemeral=True)
+        else:
+            await interaction.response.send_message(f"Fitbot Registration Error: {error}", ephemeral=True)
 
 
 class WeeklyLeaderboardResponse:
